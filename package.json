@@ -1,0 +1,34 @@
+{
+  "name": "strety-cli",
+  "version": "0.1.0",
+  "description": "CLI for the Strety REST API",
+  "type": "module",
+  "bin": {
+    "strety": "dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "openapi-typescript spec/openapi.yaml -o src/generated/strety.d.ts",
+    "spec:update": "curl -sSfL https://2.strety.com/api/docs/v1/openapi.yaml -o spec/openapi.yaml && npm run generate",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "commander": "^15.1.0",
+    "open": "^11.0.4",
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

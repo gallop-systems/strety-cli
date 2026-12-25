@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { AuthError, TokenManager } from "../src/auth.js";
 import type { StoredTokens } from "../src/config.js";
 
-const client = { clientId: "cid", clientSecret: "csecret" };
+const client = {
+  clientId: "cid",
+  clientSecret: "csecret",
+  redirectUri: "http://127.0.0.1:8888/callback",
+  baseUrl: "https://strety.test",
+};
 
 function memoryStore(initial?: StoredTokens) {
   let tokens = initial;
@@ -91,5 +96,39 @@ describe("TokenManager", () => {
       expect((await tm.authedFetch(inner)(new Request("https://x.test/"))).status).toBe(401);
       expect(inner).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+describe("login", () => {
+  it("listens on the redirect URI's host, port and path, then exchanges the code", async () => {
+    const { login } = await import("../src/auth.js");
+    const loopback = { ...client, redirectUri: "http://127.0.0.1:18888/strety-cb" };
+    const realFetch = globalThis.fetch;
+    let tokenBody: URLSearchParams | undefined;
+    vi.stubGlobal("fetch", async (input: Request | string, init?: RequestInit) => {
+      const r = new Request(input, init);
+      if (r.url.endsWith("/oauth/token")) {
+        tokenBody = new URLSearchParams(await r.text());
+        return tokenResponse(9);
+      }
+      return realFetch(r);
+    });
+    try {
+      const tokens = await login(
+        loopback,
+        async (url) => {
+          const u = new URL(url);
+          expect(u.searchParams.get("redirect_uri")).toBe(loopback.redirectUri);
+          expect(u.searchParams.get("scope")).toBe("read write");
+          await realFetch(`http://127.0.0.1:18888/strety-cb?code=abc&state=${u.searchParams.get("state")}`);
+        },
+        () => {},
+      );
+      expect(tokens.accessToken).toBe("access-9");
+      expect(tokenBody?.get("code")).toBe("abc");
+      expect(tokenBody?.get("redirect_uri")).toBe(loopback.redirectUri);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

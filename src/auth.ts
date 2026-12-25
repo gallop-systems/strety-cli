@@ -1,13 +1,6 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import {
-  API_BASE,
-  REDIRECT_PORT,
-  REDIRECT_URI,
-  SCOPES,
-  type ClientConfig,
-  type StoredTokens,
-} from "./config.js";
+import { SCOPES, type ClientConfig, type StoredTokens } from "./config.js";
 import type { FetchFn } from "./http.js";
 
 /** Refresh this long before the stated expiry to avoid racing it. */
@@ -39,7 +32,7 @@ export async function requestToken(
     client_secret: client.clientSecret,
   });
   const res = await fetchFn(
-    new Request(`${API_BASE}/api/v1/oauth/token`, {
+    new Request(`${client.baseUrl}/api/v1/oauth/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body,
@@ -117,11 +110,11 @@ export class TokenManager {
 }
 
 export function authorizeUrl(client: ClientConfig, state: string): string {
-  const url = new URL(`${API_BASE}/api/v1/oauth/authorize`);
+  const url = new URL(`${client.baseUrl}/api/v1/oauth/authorize`);
   url.search = new URLSearchParams({
     response_type: "code",
     client_id: client.clientId,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: client.redirectUri,
     scope: SCOPES,
     state,
   }).toString();
@@ -135,10 +128,11 @@ export async function login(
   log: (msg: string) => void,
 ): Promise<StoredTokens> {
   const state = randomBytes(16).toString("hex");
+  const redirect = new URL(client.redirectUri);
   const code = await new Promise<string>((resolve, reject) => {
     const server = createServer((req, res) => {
-      const url = new URL(req.url ?? "/", REDIRECT_URI);
-      if (url.pathname !== "/callback") {
+      const url = new URL(req.url ?? "/", redirect);
+      if (url.pathname !== redirect.pathname) {
         res.writeHead(404).end();
         return;
       }
@@ -157,7 +151,8 @@ export async function login(
       finish(200, "Strety CLI is authorized. You can close this tab.", () => resolve(c));
     });
     server.on("error", reject);
-    server.listen(REDIRECT_PORT, "localhost", () => {
+    // Listen exactly where the registered redirect URI points (e.g. 127.0.0.1:8888).
+    server.listen(Number(redirect.port || 80), redirect.hostname.replace(/^\[|\]$/g, ""), () => {
       const url = authorizeUrl(client, state);
       log(`Opening browser to authorize. If it doesn't open, visit:\n${url}`);
       openUrl(url).catch(() => undefined);
@@ -167,16 +162,12 @@ export async function login(
       reject(new AuthError("Timed out waiting for authorization (5 min)."));
     }, 5 * 60_000).unref();
   });
-  return requestToken(client, { grant_type: "authorization_code", code, redirect_uri: REDIRECT_URI });
+  return requestToken(client, { grant_type: "authorization_code", code, redirect_uri: client.redirectUri });
 }
 
-export async function revoke(client: ClientConfig | undefined, token: string): Promise<void> {
-  const body = new URLSearchParams({ token });
-  if (client) {
-    body.set("client_id", client.clientId);
-    body.set("client_secret", client.clientSecret);
-  }
-  await fetch(`${API_BASE}/api/v1/oauth/revoke`, {
+export async function revoke(client: ClientConfig, token: string): Promise<void> {
+  const body = new URLSearchParams({ token, client_id: client.clientId, client_secret: client.clientSecret });
+  await fetch(`${client.baseUrl}/api/v1/oauth/revoke`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,

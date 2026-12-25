@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch";
-import { API_BASE, loadClientConfig, loadTokens, saveTokens } from "./config.js";
+import { DEFAULT_BASE_URL, loadClientConfig, loadTokens, saveTokens } from "./config.js";
 import type { paths } from "./generated/strety.js";
 import { TokenManager } from "./auth.js";
 import { withRateLimitRetry, type FetchFn } from "./http.js";
@@ -31,7 +31,9 @@ export interface CallResult {
 export type Api = Awaited<ReturnType<typeof makeApi>>;
 
 export async function makeApi(baseFetch: FetchFn = (r) => fetch(r)) {
-  const tokens = new TokenManager(await loadClientConfig(), { load: loadTokens, save: saveTokens });
+  const clientConfig = await loadClientConfig();
+  const API_BASE = clientConfig?.baseUrl ?? process.env.STRETY_API_BASE ?? DEFAULT_BASE_URL;
+  const tokens = new TokenManager(clientConfig, { load: loadTokens, save: saveTokens });
   const fetchFn = tokens.authedFetch(
     withRateLimitRetry(baseFetch, {
       onWait: (ms, n) => process.stderr.write(`Rate limited; retry ${n} in ${Math.ceil(ms / 1000)}s\n`),

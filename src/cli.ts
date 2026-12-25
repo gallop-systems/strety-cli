@@ -5,7 +5,8 @@ import open from "open";
 import { AuthError, login, revoke } from "./auth.js";
 import { ApiError, makeApi, type Api } from "./client.js";
 import {
-  REDIRECT_URI,
+  DEFAULT_BASE_URL,
+  DEFAULT_REDIRECT_URI,
   clearTokens,
   configDir,
   loadClientConfig,
@@ -199,12 +200,14 @@ export function buildProgram(getApi: () => Promise<Api> = () => makeApi()): Comm
     .description("Save the OAuth client id/secret of your Strety app")
     .option("--client-id <id>")
     .option("--client-secret <secret>")
+    .option("--redirect-uri <uri>", "redirect URI registered on the app", DEFAULT_REDIRECT_URI)
+    .option("--base-url <url>", "Strety base URL", DEFAULT_BASE_URL)
     .action(async (opts) => {
-      console.error(`Register an app under Strety → Developers → My apps with redirect URI:\n  ${REDIRECT_URI}\n`);
+      console.error(`Register an app under Strety → Developers → My apps with redirect URI:\n  ${opts.redirectUri}\n`);
       const clientId = opts.clientId ?? (await prompt("Client ID: "));
       const clientSecret = opts.clientSecret ?? (await prompt("Client secret: "));
       if (!clientId || !clientSecret) throw new Error("Client id and secret are required.");
-      await saveClientConfig({ clientId, clientSecret });
+      await saveClientConfig({ clientId, clientSecret, redirectUri: opts.redirectUri, baseUrl: opts.baseUrl });
       console.error(`Saved to ${configDir()}/client.json. Next: strety auth login`);
     });
   auth
@@ -225,6 +228,8 @@ export function buildProgram(getApi: () => Promise<Api> = () => makeApi()): Comm
       const status: Record<string, unknown> = {
         configDir: configDir(),
         clientConfigured: Boolean(client),
+        redirectUri: client?.redirectUri,
+        baseUrl: client?.baseUrl,
         loggedIn: Boolean(tokens),
         scope: tokens?.scope,
         accessTokenExpiresAt: tokens?.expiresAt ? new Date(tokens.expiresAt).toISOString() : undefined,
@@ -243,7 +248,7 @@ export function buildProgram(getApi: () => Promise<Api> = () => makeApi()): Comm
     .description("Revoke and delete stored tokens")
     .action(async () => {
       const [client, tokens] = await Promise.all([loadClientConfig(), loadTokens()]);
-      if (tokens) {
+      if (tokens && client) {
         await Promise.allSettled(
           [tokens.refreshToken, tokens.accessToken].filter(Boolean).map((t) => revoke(client, t!)),
         );

@@ -19,10 +19,10 @@ Requires Node 20+.
 1. In Strety, go to **Developers → My apps** and register an app with this redirect URI:
 
    ```
-   http://localhost:8765/callback
+   http://127.0.0.1:8888/callback
    ```
 
-   (Set `STRETY_REDIRECT_PORT` to use another port, and register the matching URI.)
+   The login listener binds to exactly the host, port and path of the configured redirect URI, so another URI works as long as it matches what's registered.
 
 2. Save the app's client id and secret:
 
@@ -30,7 +30,13 @@ Requires Node 20+.
    strety auth setup
    ```
 
-   Or export `STRETY_CLIENT_ID` and `STRETY_CLIENT_SECRET`, which take precedence over the saved file.
+   This writes `~/.config/strety/client.json`:
+
+   ```json
+   { "client_id": "...", "client_secret": "...", "redirect_uri": "http://127.0.0.1:8888/callback", "base_url": "https://2.strety.com" }
+   ```
+
+   Env vars override each key: `STRETY_CLIENT_ID`, `STRETY_CLIENT_SECRET`, `STRETY_REDIRECT_URI`, `STRETY_API_BASE`.
 
 3. Log in. This opens the browser and requests the `read write` scopes:
 

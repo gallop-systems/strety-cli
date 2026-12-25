@@ -2,14 +2,23 @@ import { mkdir, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const API_BASE = process.env.STRETY_API_BASE ?? "https://2.strety.com";
 export const SCOPES = "read write";
-export const REDIRECT_PORT = Number(process.env.STRETY_REDIRECT_PORT ?? 8765);
-export const REDIRECT_URI = `http://localhost:${REDIRECT_PORT}/callback`;
+export const DEFAULT_BASE_URL = "https://2.strety.com";
+export const DEFAULT_REDIRECT_URI = "http://127.0.0.1:8888/callback";
 
 export interface ClientConfig {
   clientId: string;
   clientSecret: string;
+  redirectUri: string;
+  baseUrl: string;
+}
+
+/** On-disk shape of client.json. */
+interface ClientFile {
+  client_id?: string;
+  client_secret?: string;
+  redirect_uri?: string;
+  base_url?: string;
 }
 
 export interface StoredTokens {
@@ -45,14 +54,28 @@ async function writeSecret(file: string, data: unknown): Promise<void> {
   await chmod(file, 0o600);
 }
 
-/** Client credentials: env vars win over the stored file. */
+/** Client settings from client.json, each overridable by an env var. */
 export async function loadClientConfig(): Promise<ClientConfig | undefined> {
-  const { STRETY_CLIENT_ID: id, STRETY_CLIENT_SECRET: secret } = process.env;
-  if (id && secret) return { clientId: id, clientSecret: secret };
-  return readJson<ClientConfig>(clientFile());
+  const file = (await readJson<ClientFile>(clientFile())) ?? {};
+  const env = process.env;
+  const clientId = env.STRETY_CLIENT_ID ?? file.client_id;
+  const clientSecret = env.STRETY_CLIENT_SECRET ?? file.client_secret;
+  if (!clientId || !clientSecret) return undefined;
+  return {
+    clientId,
+    clientSecret,
+    redirectUri: env.STRETY_REDIRECT_URI ?? file.redirect_uri ?? DEFAULT_REDIRECT_URI,
+    baseUrl: env.STRETY_API_BASE ?? file.base_url ?? DEFAULT_BASE_URL,
+  };
 }
 
-export const saveClientConfig = (c: ClientConfig) => writeSecret(clientFile(), c);
+export const saveClientConfig = (c: ClientConfig) =>
+  writeSecret(clientFile(), {
+    client_id: c.clientId,
+    client_secret: c.clientSecret,
+    redirect_uri: c.redirectUri,
+    base_url: c.baseUrl,
+  } satisfies ClientFile);
 export const loadTokens = () => readJson<StoredTokens>(tokenFile());
 export const saveTokens = (t: StoredTokens) => writeSecret(tokenFile(), t);
 export const clearTokens = () => rm(tokenFile(), { force: true });
